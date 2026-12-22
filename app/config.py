@@ -71,3 +71,12 @@ def normalize_city(raw: str) -> str | None:
     if key in CITY_ALIASES:
         return CITY_ALIASES[key]
     return next((c for c in CITY_CENTRES if c.lower() == key), None)
+
+# Genie's AI. Any provider with an OpenAI-style /chat/completions endpoint works; only these change.
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
+LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
+LLM_API_KEY = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+MAX_AGENT_STEPS = 8  # AI calls per user message, so a confused model cannot loop forever
+
+# Genie reaches the MCP server over HTTP like any other client, just without leaving this machine.
+LOCAL_MCP_URL = f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp"
