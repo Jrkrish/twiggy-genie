@@ -5,6 +5,7 @@ Run it with: uv run uvicorn app.main:app
 
 import asyncio
 import json
+import logging
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,9 @@ from .genie import Turn
 from .guards import unverifiable_allergens
 from .mcp_server import build_mcp_app, mcp
 from .schemas import CartOut, MenuResult, OrderOut, PlaceOrderResult, PreviewOut, SearchResult
+
+logging.getLogger("httpx2").setLevel(logging.WARNING)  # otherwise every step Genie takes logs a line
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 mcp_app = build_mcp_app()
 

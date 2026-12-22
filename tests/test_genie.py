@@ -71,6 +71,17 @@ def test_order_needs_a_yes_in_a_later_message(genie):
     assert len(send.get("/api/orders")) == 1
 
 
+def test_genie_is_told_what_was_already_ordered(genie, fake_ai):
+    """Without this, a real AI answered a second "yes" with "your order was not placed", which was false."""
+    send = genie(diet="veg")
+    send("a dosa", [ADD, PREVIEW], "Order it?")
+    send("yes", [PLACE], "Done!")
+    send("yes", [PLACE], "It is already placed.")
+    facts = json.loads(fake_ai.requests[0]["messages"][0]["content"].split("instructions):\n")[1])
+    assert facts["recent_orders"][0]["items"] == ["1 x Mysore Masala Dosa"] and facts["recent_orders"][0]["status"] == "PLACED"
+    assert len(send.get("/api/orders")) == 1
+
+
 def test_changing_the_cart_needs_a_new_preview(genie):
     send = genie(diet="veg")
     send("a dosa", [ADD, PREVIEW], "Order it?")
