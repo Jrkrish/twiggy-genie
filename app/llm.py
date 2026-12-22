@@ -74,7 +74,8 @@ async def stream_reply(messages: list[dict], tools: list[dict], on_text: Callabl
                 chunk = json.loads(data)
                 if usage := chunk.get("usage"):
                     reply.input_tokens = usage.get("prompt_tokens") or 0
-                    reply.output_tokens = usage.get("completion_tokens") or 0
+                    # Gemini counts its thinking only in the total, but bills it as output.
+                    reply.output_tokens = max(usage.get("completion_tokens") or 0, (usage.get("total_tokens") or 0) - reply.input_tokens)
                 for choice in chunk.get("choices") or []:
                     delta = choice.get("delta") or {}
                     if text := delta.get("content"):

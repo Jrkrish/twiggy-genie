@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from . import auth, catalog, llm, orders
 from .catalog import Refused
-from .config import PUBLIC_URL
+from .config import LLM_MODEL, PUBLIC_URL
 from .db import Chat, Session, User, engine, init_db
 from .genie import Turn
 from .guards import unverifiable_allergens
@@ -332,7 +332,7 @@ def page() -> FileResponse:
 @app.get("/health")
 def health() -> dict[str, str | bool]:
     # Shows a wrong deploy at a glance: "sqlite" on a live server means DATABASE_URL is missing and data will be lost.
-    return {"status": "ok", "database": engine.dialect.name, "public_url": PUBLIC_URL, "ai_connected": llm.is_connected()}
+    return {"status": "ok", "database": engine.dialect.name, "public_url": PUBLIC_URL, "ai_connected": llm.is_connected(), "ai_model": LLM_MODEL}
 
 
 # Must stay last: a mount at "/" catches every path not matched above. It serves /mcp.
