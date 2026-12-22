@@ -128,6 +128,16 @@ class Order(Base):
     restaurant: Mapped[Restaurant] = relationship()
 
 
+class Chat(Base):
+    """One user's conversation with Genie. Kept on the server so a browser cannot forge what was said or shown."""
+
+    __tablename__ = "chats"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    turns: Mapped[list] = mapped_column(JSON, default=list)  # [{user, genie, dishes}]
+    # The confirmation waiting for a yes: {id, turn}. The AI never sees the id.
+    pending: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
 def init_db() -> None:
     """Create tables and load the dataset once. Safe to run on every start."""
     Base.metadata.create_all(engine)
