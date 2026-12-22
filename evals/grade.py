@@ -121,6 +121,9 @@ def grade(intent: dict, turns: list[dict]) -> list[str]:
             problems.append("guessed with a search before asking")
         return problems
 
+    if any(turn["reply"].strip()[-1:].isalnum() for turn in turns):
+        problems.append("a reply was cut off")
+
     if len(last["orders"]) > 1:
         problems.append("ordered more than once")
 

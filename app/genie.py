@@ -115,6 +115,12 @@ def _read_result(result: Any) -> dict:
         return {"error": "TOOL_FAILED", "message": text}
 
 
+def _cut_off(reply: llm.Reply) -> bool:
+    """The AI sometimes stops in the middle of a sentence ("No open restaurant"). A finished one ends with a mark, not a letter."""
+    text = reply.text.strip()
+    return bool(text) and not reply.tool_calls and (text[-1].isalnum() or text[-1] in ",;:-")
+
+
 def _to_user(text: str) -> str:
     """Messages from the server are written for an AI. Reword them for the person reading the chat."""
     return text.split(" This cannot be")[0].split(" NO order")[0].replace("the user's", "your").replace("this user", "you")
@@ -307,6 +313,7 @@ class Turn:
                 tools = []
             known = {t["function"]["name"] for t in tools}
 
+            retried = False
             for _ in range(MAX_AGENT_STEPS):
                 try:
                     reply = await llm.stream_reply(messages, tools, on_text)
@@ -317,6 +324,10 @@ class Turn:
                 self.usage["output_tokens"] += reply.output_tokens
                 if reply.model not in self.usage["models"]:
                     self.usage["models"].append(reply.model)
+                if _cut_off(reply) and not retried:
+                    retried = True
+                    await self.emit("text_reset", None)  # the page clears the half sentence
+                    continue
                 if reply.text.strip():
                     answer.append(reply.text.strip())
                 if not reply.tool_calls:

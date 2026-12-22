@@ -206,6 +206,14 @@ def test_a_backup_model_takes_over_when_the_first_is_over_its_limit(genie, fake_
     assert named(events, "cart") and named(events, "done")[0]["models"] == ["backup"]
 
 
+def test_a_reply_cut_off_mid_sentence_is_asked_for_again(genie):
+    send = genie()
+    events = send("dosa", "No open restaurant", "No open restaurant sells that.")
+    names = [name for name, _ in events]
+    assert "text_reset" in names and "".join(d for n, d in events[names.index("text_reset"):] if n == "text") == "No open restaurant sells that."
+    assert send.get("/api/chat")[0]["genie"] == "No open restaurant sells that."
+
+
 def test_a_confused_ai_is_stopped(genie):
     events = genie()("dosa", *[[("view_cart", {})]] * 8)
     assert named(events, "done")[0]["ai_calls"] == 8 and "stuck" in named(events, "text")[-1]

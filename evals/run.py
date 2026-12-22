@@ -40,6 +40,8 @@ async def say(http: httpx.AsyncClient, message: str) -> dict:
         data = json.loads(data)
         if event == "text":
             turn["reply"] += data
+        elif event == "text_reset":
+            turn["reply"] = ""
         elif event == "tool_start":
             names[data["id"]] = (data["name"], data["arguments"])
         elif event == "tool_end":

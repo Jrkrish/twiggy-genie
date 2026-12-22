@@ -258,6 +258,9 @@ const handlers = {
     turn.words ??= say("genie", "");
     turn.words.textContent = (turn.words.textContent + text).trimStart();
   },
+  text_reset(_, turn) {
+    if (turn.words) turn.words.textContent = ""; // Genie was cut off and is saying it again
+  },
   tool_start(call, turn) {
     turn.words = null; // text after a step starts a new paragraph
     const step = el("details", "step", el("summary", "", el("span", "", call.name.replaceAll("_", " "))));

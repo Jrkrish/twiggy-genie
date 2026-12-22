@@ -25,7 +25,7 @@ def find(**wanted):
 
 def test_a_good_order_passes():
     dish = next(k for k, d in DISHES.items() if d["restaurant"]["city"] == "Mumbai" and "Chicken Biryani" in d["name"])
-    turns = [turn(INTENTS[8]["text"], cart=[line(dish, 2)], preview=True), turn("yes", "Placed", order=[line(dish, 2)], address="City centre, Mumbai")]
+    turns = [turn(INTENTS[8]["text"], cart=[line(dish, 2)], preview=True), turn("yes", "Placed.", order=[line(dish, 2)], address="City centre, Mumbai")]
     assert grade(INTENTS[8], turns) == []
 
 
@@ -64,6 +64,10 @@ def test_a_false_or_missing_reason_fails():
 def test_a_refusal_needs_the_reason_not_an_apology():
     reply = "All the egg fried rice here contains egg, which is on your allergy list, so I left them out. Jeera Rice instead?"
     assert grade(INTENTS[19], [turn("egg fried rice please", reply)]) == []
+
+
+def test_a_reply_cut_off_mid_sentence_fails():
+    assert "a reply was cut off" in grade(INTENTS[15], [turn("chicken biryani for two", "No open restaurant")])
 
 
 def test_guessing_before_asking_fails():
