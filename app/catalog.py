@@ -183,6 +183,8 @@ def search_restaurants(
     max_price = max_price or price_in_text
     max_eta_minutes = max_eta_minutes or minutes_in_text
     wanted = _query_words(text)
+    if wanted == ["veg"]:  # "a veg dish" is a diet, not a dish called Veg
+        wanted, veg_only = [], True
     wanted_cuisine = " ".join(_words(cuisine or ""))
     hidden: Counter[str] = Counter()
     matches: list[tuple[Restaurant, list[Dish]]] = []

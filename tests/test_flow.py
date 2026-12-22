@@ -207,6 +207,7 @@ async def test_price_limit_is_never_quietly_exceeded(make_user):
     # Limits left in the text are applied, not looked up as dish names.
     (dict(diet="jain", city="Delhi"), dict(query="gluten free food"), lambda d: "gluten" not in d["allergens"], "Only dishes"),
     (dict(city="Bengaluru"), dict(query="vegetarian dinner without dairy under 350"), lambda d: d["price"] <= 350 and "dairy" not in d["allergens"], "Only dishes"),
+    (dict(diet="nonveg", city="Bengaluru"), dict(query="mild veg dish", max_spice=1), lambda d: d["veg_type"] == "veg" and d["spice_level"] <= 1, "Only dishes"),
     # No desserts in Mumbai: alternatives still respect the price and the allergy.
     (dict(diet="veg", allergens=["tree_nut"], city="Mumbai"), dict(query="dessert", max_price=150), lambda d: d["price"] <= 150 and "tree_nut" not in d["allergens"], "No open"),
     # No biryani in Pune: the first alternative is still a paneer dish.
