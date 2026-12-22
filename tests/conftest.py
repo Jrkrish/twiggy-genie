@@ -6,6 +6,7 @@ import socket
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -13,9 +14,14 @@ import httpx2
 import pytest
 from mcp import Client
 
-with socket.socket() as sock:
-    sock.bind(("127.0.0.1", 0))
-    PORT = sock.getsockname()[1]
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+PORT, AI_PORT = _free_port(), _free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 
 # Must be set before anything from `app` is imported.
@@ -23,6 +29,8 @@ _tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 # TEST_DATABASE_URL runs the same tests on Postgres. Use an empty database, never the live one.
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{Path(_tmp.name) / 'test.db'}"
 os.environ["PUBLIC_URL"] = BASE
+os.environ["PORT"] = str(PORT)
+os.environ["LLM_BASE_URL"] = f"http://127.0.0.1:{AI_PORT}"  # tests never call a real AI
 
 
 @pytest.fixture
@@ -30,13 +38,11 @@ def anyio_backend():
     return "asyncio"
 
 
-@pytest.fixture(scope="session")
-def base_url():
+@contextmanager
+def _serve(app, port: int):
     import uvicorn
 
-    from app.main import app
-
-    server = uvicorn.Server(uvicorn.Config(app, port=PORT, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.time() + 30
@@ -44,9 +50,25 @@ def base_url():
         if not thread.is_alive() or time.time() > deadline:
             raise RuntimeError("The test server did not start")
         time.sleep(0.05)
-    yield BASE
+    yield
     server.should_exit = True
     thread.join(10)
+
+
+@pytest.fixture(scope="session")
+def base_url():
+    from app.main import app
+
+    with _serve(app, PORT):
+        yield BASE
+
+
+@pytest.fixture(scope="session")
+def fake_ai():
+    import fake_ai
+
+    with _serve(fake_ai.app, AI_PORT):
+        yield fake_ai
 
 
 class ToolRefused(Exception):

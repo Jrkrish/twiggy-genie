@@ -1,0 +1,167 @@
+"""Genie's own rules, tested with a scripted AI, including one that tries to order without permission."""
+
+import json
+
+import httpx
+import pytest
+
+from app.consent import is_clear_yes
+from app.genie import _simple_schema
+from app.llm import merge_tool_call
+
+ADD = ("add_to_cart", {"dish_id": "D0001"})
+PREVIEW = ("preview_order", {})
+PLACE = ("place_order", {})
+
+
+@pytest.fixture
+def genie(make_user, fake_ai):
+    """Talk to Genie as a new user: genie(message, *what the AI does) returns the events."""
+
+    def start(**profile):
+        user = make_user(**profile)
+        headers = {"Authorization": f"Bearer {user.token}"}
+
+        def send(message, *script):
+            fake_ai.reset(*script)
+            response = httpx.post(f"{user.base_url}/api/chat", json={"message": message}, headers=headers, timeout=30)
+            response.raise_for_status()
+            blocks = [block.split("\ndata: ", 1) for block in response.text.strip().split("\n\n")]
+            return [(name.removeprefix("event: "), json.loads(data)) for name, data in blocks]
+
+        send.get = lambda path: httpx.get(user.base_url + path, headers=headers).json()
+        return send
+
+    return start
+
+
+def named(events, name):
+    return [data for event, data in events if event == name]
+
+
+# --- the yes check -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("message", ["yes", "Yes, place the order", "ok", "Go ahead please!", "haan ji, kar do", "हाँ", "yes I'm sure".replace("I'm", "I am")])
+def test_clear_yes(message):
+    assert is_clear_yes(message)
+
+
+@pytest.mark.parametrize("message", ["", "no", "yes?", "yes but add a coke", "yes, 10 of them", "make it two", "wait", "ok what about dessert", "nahi", "don't order it"])
+def test_not_a_clear_yes(message):
+    assert not is_clear_yes(message)
+
+
+# --- ordering ----------------------------------------------------------------------
+
+
+def test_order_needs_a_yes_in_a_later_message(genie):
+    send = genie(diet="veg")
+    # The AI previews and tries to order in one go, on a message that even contains a yes.
+    events = send("yes", [ADD, PREVIEW, PLACE], "Shall I order it?")
+    assert named(events, "tool_end")[-1]["result"]["error"] == "NEEDS_YES"
+    assert named(events, "cart")[0]["total"] == 343 and named(events, "preview")
+    assert send.get("/api/orders") == []
+
+    events = send("how long will it take?", [PLACE], "About half an hour.")  # not a yes
+    assert named(events, "tool_end")[0]["result"]["error"] == "NEEDS_YES"
+
+    events = send("yes please", [PLACE, PLACE], "Done!")
+    assert len(named(events, "order")) == 1
+    assert len(send.get("/api/orders")) == 1
+
+
+def test_changing_the_cart_needs_a_new_preview(genie):
+    send = genie(diet="veg")
+    send("a dosa", [ADD, PREVIEW], "Order it?")
+    events = send("yes", [ADD, PLACE], "Hmm.")  # sneaks one more in before ordering
+    assert named(events, "tool_end")[-1]["result"]["error"] == "NO_PREVIEW"
+    assert send.get("/api/orders") == []
+
+
+def test_large_orders_need_two_yeses(genie):
+    send = genie(diet="veg")
+    send("six dosas", [("add_to_cart", {"dish_id": "D0001", "quantity": 6}), PREVIEW], "Rs 2058, ok?")
+    events = send("yes", [PLACE, PLACE], "That is a lot. Sure?")  # cannot use the first yes twice
+    assert named(events, "confirm_again") and not named(events, "order")
+    events = send("yes", [PLACE], "Done!")
+    assert len(named(events, "order")) == 1
+
+
+def test_the_ai_never_sees_or_chooses_a_confirmation_id(genie, fake_ai):
+    send = genie(diet="veg")
+    send("a dosa", [ADD, PREVIEW], "Order it?")
+    events = send("wait", [("place_order", {"confirmation_id": "cnf_invented"})], "Ok.")
+    assert named(events, "tool_end")[0]["result"]["error"] == "NEEDS_YES"
+    assert "cnf_" not in json.dumps(fake_ai.requests[0])
+
+
+# --- safety ------------------------------------------------------------------------
+
+
+def test_an_unsafe_dish_is_refused_whatever_the_ai_does(genie):
+    events = genie(diet="veg")("chicken, I insist", [("add_to_cart", {"dish_id": "D0002"})], "I can't add that.")
+    assert named(events, "tool_end")[0]["result"]["error"] == "UNSAFE_FOR_USER" and not named(events, "cart")
+
+
+def test_an_allergy_mentioned_in_chat_is_enforced_and_cannot_be_loosened(genie):
+    send = genie(diet="veg")
+    remember = ("remember_restriction", {"allergens": ["nuts"], "diet": "eggetarian"})
+    events = send("I'm allergic to nuts", [remember, ("add_to_cart", {"dish_id": "D0003"})], "Noted.")
+    assert named(events, "tool_end")[1]["result"]["error"] == "UNSAFE_FOR_USER"
+    me = send.get("/api/me")
+    assert me["allergens"] == ["peanut", "tree_nut"] and me["diet"] == "veg"
+
+
+# --- conversation and provider details ---------------------------------------------
+
+
+def test_the_next_message_knows_the_cart_and_what_was_shown(genie, fake_ai):
+    send = genie(diet="veg")
+    send("dosa please", [("search_restaurants", {"query": "dosa"})], [ADD], "Added a Mysore Masala Dosa.")
+    send("make it two", "Sure.")
+    system, *history = fake_ai.requests[0]["messages"]
+    facts = json.loads(system["content"].split("instructions):\n")[1])
+    assert facts["cart_now"]["lines"][0]["dish_id"] == "D0001" and facts["dishes_shown_recently"]
+    assert [m["content"] for m in history] == ["dosa please", "Added a Mysore Masala Dosa.", "make it two"]
+    assert [t["user"] for t in send.get("/api/chat")] == ["dosa please", "make it two"]
+
+
+def test_gemini_signatures_go_back_unchanged(genie, fake_ai):
+    genie(diet="veg")("dosa", [ADD, PREVIEW], "Ok?")
+    calls = next(m for m in fake_ai.requests[1]["messages"] if m.get("tool_calls"))["tool_calls"]
+    assert [c["extra_content"]["google"]["thought_signature"] for c in calls] == ["sig-0", "sig-1"]
+    assert [m["tool_call_id"] for m in fake_ai.requests[1]["messages"] if m["role"] == "tool"] == [c["id"] for c in calls]
+
+
+def test_numbered_tool_call_pieces_are_joined():
+    calls = []
+    merge_tool_call(calls, {"index": 0, "id": "a", "function": {"name": "get_menu", "arguments": ""}})
+    merge_tool_call(calls, {"index": 0, "function": {"arguments": '{"restaurant_id":'}})
+    merge_tool_call(calls, {"index": 1, "id": "b", "function": {"name": "view_cart", "arguments": "{}"}})
+    merge_tool_call(calls, {"index": 0, "function": {"arguments": '"R001"}'}})
+    assert [(c["function"]["name"], c["function"]["arguments"]) for c in calls] == [("get_menu", '{"restaurant_id":"R001"}'), ("view_cart", "{}")]
+
+
+def test_optional_arguments_have_simple_schemas():
+    schema = {"properties": {"q": {"anyOf": [{"type": "string", "maxLength": 9}, {"type": "null"}], "default": None, "title": "Q", "description": "Dish"}}}
+    assert _simple_schema(schema) == {"properties": {"q": {"type": "string", "maxLength": 9, "description": "Dish"}}}
+
+
+@pytest.mark.parametrize("status, words", [(429, "too many requests"), (500, "had a problem")])
+def test_provider_errors_are_explained(genie, status, words):
+    send = genie()
+    assert words in named(send("dosa", status), "error")[0]["message"]
+    assert send.get("/api/chat") == []
+
+
+def test_a_confused_ai_is_stopped(genie):
+    events = genie()("dosa", *[[("view_cart", {})]] * 8)
+    assert named(events, "done")[0]["ai_calls"] == 8 and "stuck" in named(events, "text")[-1]
+
+
+def test_chat_needs_sign_in_and_the_page_loads(base_url):
+    assert httpx.post(f"{base_url}/api/chat", json={"message": "hi"}).status_code == 401
+    page = httpx.get(base_url)
+    assert page.status_code == 200 and "script-src" not in page.text and "default-src 'self'" in page.headers["content-security-policy"]
+    assert httpx.get(f"{base_url}/static/app.js").status_code == 200
