@@ -2,84 +2,103 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Twiggy: food delivery with Genie</title>
-  <meta name="description" content="Order food from restaurants near you, or tell Genie what you want. Dishes that break your diet or allergies cannot be added.">
-  <meta name="theme-color" content="#006b70">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie: order food by chat</title>
+  <meta name="description" content="Tell Genie what you want to eat. It checks your diet and allergies and orders only after you say yes.">
+  <meta name="theme-color" content="#d7e7ea">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/khand-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
-  <script type="module" src="/static/js/main.js"></script>
+  <script src="/static/app.js" defer></script>
 </head>
 <body>
 
-<svg hidden xmlns="http://www.w3.org/2000/svg">
-  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13Zm5 11.500L20 20"/></symbol>
-  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.200 7-11.500a7 7 0 1 0-14 0C5 14.800 12 21 12 21Zm0-9a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z"/></symbol>
-  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5.500v-5.500h-5V20H4Z"/></symbol>
-  <symbol id="i-genie" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-5 4v-4H4ZM8 9h8M8 12.500h5"/></symbol>
-  <symbol id="i-orders" viewBox="0 0 24 24"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2ZM9 8.500h6M9 12.500h6"/></symbol>
-  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M5 8h14l-1.200 12H6.200ZM9 8a3 3 0 0 1 6 0"/></symbol>
-  <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7.500 8.500c.6-4 3.700-6 7.500-6s6.900 2 7.500 6"/></symbol>
-  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
-  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8Z" fill="currentColor"/></symbol>
-</svg>
+<!-- Sign in: a sentence with blanks -->
+<main id="welcome" hidden>
+  <form id="account">
+    <p class="wordmark">Twiggy Genie</p>
+    <h1 id="account-title">Order food by telling Genie what you want. First, about you.</h1>
 
-<div id="welcome" hidden>
-  <header class="top">
-    <p class="logo"><img src="/static/icon.svg" alt="" width="36" height="36">twiggy</p>
-    <p>Food from 120 restaurants in 6 cities. Order it yourself, or just tell Genie.</p>
-  </header>
-  <main><form id="account" class="stack"></form></main>
-</div>
+    <p class="sentence" data-for="guest signup">
+      I’m in
+      <select name="city" aria-label="City"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+      and I eat
+      <select name="diet" aria-label="Diet"><option value="veg">vegetarian food</option><option value="eggetarian">veg and egg</option><option value="jain">Jain food</option><option value="nonveg">everything</option></select>.
+      I’m allergic to
+      <input name="allergens" aria-label="Allergies, separated by commas. Leave empty if none" placeholder="nothing" autocomplete="off">.
+      Keep an order under
+      <span class="nowrap">₹<input name="budget" type="number" min="1" inputmode="numeric" aria-label="Budget per order in rupees" placeholder="any"></span>.
+    </p>
 
+    <div class="fields" data-for="signup login">
+      <label data-for="signup">Your name <input name="name" autocomplete="given-name" maxlength="100"></label>
+      <label data-for="signup">Delivery address <input name="address" autocomplete="street-address" maxlength="300"></label>
+      <label>Email <input name="email" type="email" autocomplete="email" required></label>
+      <label>Password <input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
+    </div>
+
+    <p class="problem" role="alert"></p>
+    <button class="act" type="submit">Take my order</button>
+  </form>
+  <div class="band">
+    <p id="account-note">No account needed.</p>
+    <button type="button" data-mode="guest" hidden>Order as a guest</button>
+    <button type="button" data-mode="signup">Create an account to keep your orders</button>
+    <button type="button" data-mode="login">Sign in</button>
+  </div>
+</main>
+
+<!-- The room: wall, counter and bill -->
 <div id="app" hidden>
-  <header id="bar">
-    <a class="logo" href="#/" aria-label="Twiggy home"><img src="/static/icon.svg" alt="" width="36" height="36"><span>twiggy</span></a>
-    <button id="place" type="button" data-edit-profile aria-label="Change delivery address">
-      <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>
-      <span><strong id="place-city"></strong><span id="place-address"></span></span>
-    </button>
-    <form id="search-form" role="search">
-      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-      <input id="search" type="search" placeholder="Search for a dish or restaurant" aria-label="Search for a dish or restaurant" enterkeyhint="search" autocomplete="off">
-    </form>
-    <nav id="tabs" aria-label="Main">
-      <a href="#/" data-tab="home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
-      <a href="#/genie" data-tab="genie"><svg class="icon" aria-hidden="true"><use href="#i-genie"/></svg>Genie</a>
-      <a href="#/orders" data-tab="orders"><svg class="icon" aria-hidden="true"><use href="#i-orders"/></svg>Orders</a>
-      <a href="#/cart" data-tab="cart"><svg class="icon" aria-hidden="true"><use href="#i-cart"/></svg>Cart<span id="cart-count"></span></a>
-    </nav>
-    <button id="who-button" type="button" data-edit-profile><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span id="who"></span></button>
+  <header>
+    <p class="wordmark">Twiggy Genie</p>
+    <button id="profile-button" class="link"></button>
+    <button id="new-chat" class="link">New chat</button>
+    <button id="cart-button" class="link" aria-expanded="false" aria-controls="cart">Cart <span id="cart-badge">₹0</span></button>
   </header>
 
-  <main id="page"><p class="quiet">Finding restaurants near you</p></main>
-
-  <aside id="genie" aria-label="Genie, your ordering assistant">
-    <div class="genie-head">
-      <a class="round" id="genie-back" href="#/" aria-label="Back to restaurants"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></a>
-      <h2>Genie</h2>
-      <button id="new-chat" class="inline" type="button">New chat</button>
+  <main id="chat" aria-label="Chat with Genie">
+    <div id="log" role="log" aria-live="polite">
+      <section id="empty">
+        <h1>What will you have?</h1>
+        <div class="board" id="ideas"></div>
+      </section>
     </div>
-    <div id="log" role="log" aria-live="polite" tabindex="0">
-      <div id="hello">
-        <p class="strong">Tell me what you want to eat.</p>
-        <p>I search, fill your cart and show you the bill. Nothing is ordered until you say yes.</p>
-      </div>
-    </div>
-    <div id="live-cart" aria-label="Your cart"></div>
-    <form id="composer">
-      <textarea id="message" rows="1" maxlength="1000" placeholder="Spicy, under ₹300" aria-label="Message to Genie"></textarea>
-      <button class="primary" type="submit">Send</button>
+    <form id="composer" class="band">
+      <textarea id="message" rows="1" maxlength="1000" placeholder="Tell Genie what you want" aria-label="Message to Genie"></textarea>
+      <button class="act" type="submit">Send</button>
     </form>
-  </aside>
+  </main>
 
-  <a id="cart-bar" href="#/cart" hidden><span id="cart-bar-text"></span><strong>View cart</strong></a>
-  <footer>Demo app. No real food is delivered and no money is charged. <a href="#/credits">Photo credits</a></footer>
+  <aside id="cart" aria-label="Your cart">
+    <div id="cart-lines"></div>
+    <div id="cart-foot" class="band"></div>
+  </aside>
 </div>
 
-<dialog id="sheet"></dialog>
-<p id="toast" role="status" hidden></p>
+<dialog id="profile-dialog" aria-labelledby="profile-title">
+  <form id="profile-form">
+    <h2 id="profile-title">About you</h2>
+    <p>Genie refuses any dish that breaks your diet or contains something listed here.</p>
+    <div class="fields">
+      <label>City
+        <select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+      </label>
+      <label>Diet
+        <select name="diet"><option value="veg">Vegetarian</option><option value="eggetarian">Veg and egg</option><option value="jain">Jain</option><option value="nonveg">Everything</option></select>
+      </label>
+      <label>Allergies, separated by commas <input name="allergens" autocomplete="off"></label>
+      <label>Budget per order in ₹ <input name="budget" type="number" min="1" inputmode="numeric"></label>
+      <label class="wide">Delivery address <input name="address" maxlength="300"></label>
+    </div>
+    <p class="problem" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="act">Save</button>
+      <button type="button" class="link" id="profile-cancel">Cancel</button>
+      <button type="button" class="link" id="sign-out">Sign out</button>
+    </div>
+  </form>
+</dialog>
 
 </body>
 </html>

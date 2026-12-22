@@ -176,7 +176,7 @@ def test_chat_needs_sign_in_and_the_page_loads(base_url):
     assert httpx.post(f"{base_url}/api/chat", json={"message": "hi"}).status_code == 401
     page = httpx.get(base_url)
     assert page.status_code == 200 and "script-src" not in page.text and "default-src 'self'" in page.headers["content-security-policy"]
-    assert httpx.get(f"{base_url}/static/js/main.js").headers["content-type"].startswith("text/javascript")
+    assert httpx.get(f"{base_url}/static/app.js").headers["content-type"].startswith("text/javascript")
 
 
 def test_ordering_by_button_after_a_chat_preview_gives_one_order(genie):
