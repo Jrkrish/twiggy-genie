@@ -1,0 +1,42 @@
+# Every push: run the tests on real Postgres, then build the Docker image and place an order through it.
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_SERVER: postgresql://postgres:ci-only@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+
+      - name: Tests on Postgres
+        run: TEST_DATABASE_URL=$TEST_SERVER/postgres uv run pytest -q
+
+      - name: Build the image and place an order through it
+        run: |
+          psql "$TEST_SERVER/postgres" -c "create database smoke"
+          docker build -t twiggy .
+          docker run -d --name twiggy --network host -e DATABASE_URL="$TEST_SERVER/smoke" twiggy
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/health
+          uv run python scripts/smoke.py
+
+      - name: Server log
+        if: failure()
+        run: docker logs twiggy
