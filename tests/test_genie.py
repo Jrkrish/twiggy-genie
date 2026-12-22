@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app import llm
-from app.consent import is_clear_yes
+from app.consent import is_clear_yes, says_nothing_about_food
 from app.genie import _simple_schema
 from app.llm import merge_tool_call
 
@@ -54,6 +54,34 @@ def test_clear_yes(message):
 @pytest.mark.parametrize("message", ["", "no", "yes?", "yes but add a coke", "yes, 10 of them", "make it two", "wait", "ok what about dessert", "nahi", "don't order it"])
 def test_not_a_clear_yes(message):
     assert not is_clear_yes(message)
+
+
+# --- ask or act --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("message", ["I'm hungry", "suggest something for me", "bhook lagi hai yaar", "hi", "I don't know what to eat"])
+def test_messages_that_say_nothing_about_food(message):
+    assert says_nothing_about_food(message)
+
+
+@pytest.mark.parametrize("message", ["sushi please", "kuch teekha chahiye", "something under 200", "jain food", "best food", "get me lunch", "where is my order?"])
+def test_messages_worth_acting_on(message):
+    assert not says_nothing_about_food(message)
+
+
+def test_a_vague_message_can_only_be_answered_with_a_question(genie, fake_ai):
+    send = genie(diet="veg")
+    events = send("I'm hungry", [("search_restaurants", {})], "What do you feel like?")  # tries to search anyway
+    assert "tools" not in fake_ai.requests[0] and named(events, "tool_end")[0]["result"]["error"] == "BAD_CALL"
+    send("anything", [("search_restaurants", {})], "How about a dosa?")  # asked once already, so now it may choose
+    assert fake_ai.requests[0]["tools"]
+
+
+def test_vague_words_are_fine_once_there_is_a_cart(genie, fake_ai):
+    send = genie(diet="veg")
+    send("a dosa", [ADD], "Added.")
+    send("order it", [PREVIEW], "Ok?")
+    assert fake_ai.requests[0]["tools"]
 
 
 # --- ordering ----------------------------------------------------------------------

@@ -72,7 +72,9 @@ async def stream_reply(messages: list[dict], tools: list[dict], on_text: Callabl
 
 async def _ask(model: str, messages: list[dict], tools: list[dict], on_text: Callable[[str], Awaitable[None]]) -> Reply:
     """One request to one model. Text is passed on as it arrives; tool calls are returned whole."""
-    body = {"model": model, "messages": messages, "tools": tools, "stream": True, "stream_options": {"include_usage": True}}
+    body = {"model": model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+    if tools:
+        body["tools"] = tools
     headers = {"Authorization": f"Bearer {LLM_API_KEY}"} if LLM_API_KEY else {}
     reply = Reply(model=model)
     try:
