@@ -1,0 +1,24 @@
+# First deploy: fly launch --copy-config --no-deploy, set the DATABASE_URL secret, then fly deploy --ha=false
+app = "twiggy-genie"
+primary_region = "sin"  # Singapore, next to the database
+
+[env]
+  PORT = "8000"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"  # always on: a cold start could time out an AI client
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"  # does not query the database, so checks don't keep a free database awake
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

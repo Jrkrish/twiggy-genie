@@ -9,7 +9,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship,
 
 from .config import DATABASE_URL, DATA_DIR
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+# Hosted Postgres often sits behind a connection pooler, which breaks psycopg's automatic prepared statements.
+_connect_args = {"prepare_threshold": None} if DATABASE_URL.startswith("postgresql") else {}
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=_connect_args)
 Session = sessionmaker(engine, expire_on_commit=False)
 
 

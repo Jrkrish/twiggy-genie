@@ -19,7 +19,6 @@ def _database_url() -> str:
 DATABASE_URL = _database_url()
 
 
-
 def _public_url() -> str:
     """This service's address. /mcp answers 421 to any other hostname, so fall back to what the host tells us."""
     fly_app = os.getenv("FLY_APP_NAME")

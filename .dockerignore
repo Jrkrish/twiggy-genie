@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+*.db
+*.stackdump
+**/__pycache__
+.pytest_cache
+tests
+scripts
+data/raw/*.zip

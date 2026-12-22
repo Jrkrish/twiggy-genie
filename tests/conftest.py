@@ -20,7 +20,8 @@ BASE = f"http://127.0.0.1:{PORT}"
 
 # Must be set before anything from `app` is imported.
 _tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-os.environ["DATABASE_URL"] = f"sqlite:///{Path(_tmp.name) / 'test.db'}"
+# TEST_DATABASE_URL runs the same tests on Postgres. Use an empty database, never the live one.
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{Path(_tmp.name) / 'test.db'}"
 os.environ["PUBLIC_URL"] = BASE
 
 
