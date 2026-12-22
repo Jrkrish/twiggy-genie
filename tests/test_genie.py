@@ -73,6 +73,7 @@ def test_order_needs_a_yes_in_a_later_message(genie):
     events = send("yes please", [PLACE, PLACE], "Done!")
     assert len(named(events, "order")) == 1
     assert len(send.get("/api/orders")) == 1
+    assert "ord_" not in json.dumps(named(events, "tool_end")[0]["result"])  # or the AI reads the id aloud
 
 
 def test_genie_is_told_what_was_already_ordered(genie, fake_ai):
