@@ -3,91 +3,102 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Genie by Twiggy</title>
+  <title>Twiggy Genie: order food by chat</title>
+  <meta name="description" content="Tell Genie what you want to eat. It checks your diet and allergies and orders only after you say yes.">
+  <meta name="theme-color" content="#d7e7ea">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/khand-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
 </head>
 <body>
 
-<!-- Sign in -->
+<!-- Sign in: a sentence with blanks -->
 <main id="welcome" hidden>
-  <div class="pitch">
-    <p class="brand">Twiggy <b>Genie</b></p>
-    <h1>Say what you feel like eating.</h1>
-    <p>Genie finds it, checks it against your diet and allergies, and orders only after you say yes.</p>
-  </div>
-  <form id="account" class="panel">
-    <div class="modes" role="group" aria-label="How to start">
-      <button type="button" data-mode="guest" aria-pressed="true">Try as guest</button>
-      <button type="button" data-mode="signup" aria-pressed="false">Create account</button>
-      <button type="button" data-mode="login" aria-pressed="false">Sign in</button>
-    </div>
-    <div data-for="signup login">
+  <form id="account">
+    <p class="wordmark">Twiggy Genie</p>
+    <h1 id="account-title">Order food by telling Genie what you want. First, about you.</h1>
+
+    <p class="sentence" data-for="guest signup">
+      I’m in
+      <select name="city" aria-label="City"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+      and I eat
+      <select name="diet" aria-label="Diet"><option value="veg">vegetarian food</option><option value="eggetarian">veg and egg</option><option value="jain">Jain food</option><option value="nonveg">everything</option></select>.
+      I’m allergic to
+      <input name="allergens" aria-label="Allergies, separated by commas. Leave empty if none" placeholder="nothing" autocomplete="off">.
+      Keep an order under
+      <span class="nowrap">₹<input name="budget" type="number" min="1" inputmode="numeric" aria-label="Budget per order in rupees" placeholder="any"></span>.
+    </p>
+
+    <div class="fields" data-for="signup login">
+      <label data-for="signup">Your name <input name="name" autocomplete="given-name" maxlength="100"></label>
+      <label data-for="signup">Delivery address <input name="address" autocomplete="street-address" maxlength="300"></label>
       <label>Email <input name="email" type="email" autocomplete="email" required></label>
       <label>Password <input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
     </div>
-    <div data-for="signup"><label>Name <input name="name" autocomplete="given-name" maxlength="100"></label></div>
-    <div data-for="guest signup" class="profile-fields"></div>
-    <p class="form-error" role="alert"></p>
-    <button class="primary" type="submit">Start ordering</button>
+
+    <p class="problem" role="alert"></p>
+    <button class="act" type="submit">Take my order</button>
   </form>
+  <div class="band">
+    <p id="account-note">No account needed.</p>
+    <button type="button" data-mode="guest" hidden>Order as a guest</button>
+    <button type="button" data-mode="signup">Create an account to keep your orders</button>
+    <button type="button" data-mode="login">Sign in</button>
+  </div>
 </main>
 
-<!-- Chat -->
+<!-- The room: wall, counter and bill -->
 <div id="app" hidden>
   <header>
-    <p class="brand">Twiggy <b>Genie</b></p>
-    <button id="profile-button" class="chip" title="Edit your profile"></button>
-    <nav>
-      <button id="cart-button" class="plain">Cart <span id="cart-badge">₹0</span></button>
-      <button id="new-chat" class="plain">New chat</button>
-      <button id="sign-out" class="plain">Sign out</button>
-    </nav>
+    <p class="wordmark">Twiggy Genie</p>
+    <button id="profile-button" class="link"></button>
+    <button id="new-chat" class="link">New chat</button>
+    <button id="cart-button" class="link" aria-expanded="false" aria-controls="cart">Cart <span id="cart-badge">₹0</span></button>
   </header>
 
-  <section id="chat" aria-label="Chat with Genie">
+  <main id="chat" aria-label="Chat with Genie">
     <div id="log" role="log" aria-live="polite">
-      <div id="empty">
-        <h2>What are you hungry for?</h2>
-        <div id="ideas"></div>
-      </div>
+      <section id="empty">
+        <h1>What will you have?</h1>
+        <div class="board" id="ideas"></div>
+      </section>
     </div>
-    <form id="composer">
-      <textarea id="message" rows="1" maxlength="1000" placeholder="Tell Genie what you want" aria-label="Message"></textarea>
-      <button class="primary" type="submit">Send</button>
+    <form id="composer" class="band">
+      <textarea id="message" rows="1" maxlength="1000" placeholder="Tell Genie what you want" aria-label="Message to Genie"></textarea>
+      <button class="act" type="submit">Send</button>
     </form>
-  </section>
+  </main>
 
-  <aside id="cart" aria-label="Your cart"></aside>
+  <aside id="cart" aria-label="Your cart">
+    <div id="cart-lines"></div>
+    <div id="cart-foot" class="band"></div>
+  </aside>
 </div>
 
-<dialog id="profile-dialog">
+<dialog id="profile-dialog" aria-labelledby="profile-title">
   <form id="profile-form">
-    <h2>Your profile</h2>
-    <p>Genie never adds a dish that breaks your diet or contains your allergens.</p>
-    <div class="profile-fields"></div>
-    <p class="form-error" role="alert"></p>
-    <div class="row">
-      <button type="button" class="plain" id="profile-cancel">Cancel</button>
-      <button type="submit" class="primary">Save profile</button>
+    <h2 id="profile-title">About you</h2>
+    <p>Genie refuses any dish that breaks your diet or contains something listed here.</p>
+    <div class="fields">
+      <label>City
+        <select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+      </label>
+      <label>Diet
+        <select name="diet"><option value="veg">Vegetarian</option><option value="eggetarian">Veg and egg</option><option value="jain">Jain</option><option value="nonveg">Everything</option></select>
+      </label>
+      <label>Allergies, separated by commas <input name="allergens" autocomplete="off"></label>
+      <label>Budget per order in ₹ <input name="budget" type="number" min="1" inputmode="numeric"></label>
+      <label class="wide">Delivery address <input name="address" maxlength="300"></label>
+    </div>
+    <p class="problem" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="act">Save</button>
+      <button type="button" class="link" id="profile-cancel">Cancel</button>
+      <button type="button" class="link" id="sign-out">Sign out</button>
     </div>
   </form>
 </dialog>
 
-<template id="profile-template">
-  <div class="pair">
-    <label>City
-      <select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
-    </label>
-    <label>Diet
-      <select name="diet"><option value="veg">Vegetarian</option><option value="eggetarian">Eggetarian</option><option value="jain">Jain</option><option value="nonveg">Everything</option></select>
-    </label>
-  </div>
-  <label>Allergies <input name="allergens" placeholder="peanut, dairy"></label>
-  <label>Budget per order (₹) <input name="budget" type="number" min="1" inputmode="numeric" placeholder="No limit"></label>
-  <label class="address">Delivery address <input name="address" maxlength="300" placeholder="City centre"></label>
-</template>
-
-<script src="/static/app.js"></script>
 </body>
 </html>
