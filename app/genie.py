@@ -146,7 +146,8 @@ def _dishes_in(result: dict) -> list[dict]:
     """The dishes a search showed, so "the second one" or "swap it" makes sense in the next turn."""
     dishes = [d | {"restaurant_name": r["name"]} for r in result.get("restaurants", []) for d in r["dishes"][:2]]
     dishes += result.get("alternatives", [])
-    return [{k: d[k] for k in ("id", "name", "price", "spice_level", "rating", "allergens", "eta_minutes", "restaurant_name")} for d in dishes[:10]]
+    keep = ("id", "name", "price", "spice_level", "rating", "allergens", "eta_minutes", "restaurant_name")
+    return [{k: d[k] for k in keep if k in d} for d in dishes[:10]]  # a refusal's alternatives carry fewer details
 
 
 class Turn:
