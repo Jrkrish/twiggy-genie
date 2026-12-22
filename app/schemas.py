@@ -102,6 +102,7 @@ class OrderOut(BaseModel):
 
 class PlaceOrderResult(BaseModel):
     status: Literal["placed", "needs_second_confirmation"]
+    order_id: str | None = Field(default=None, description="Use with track_order and cancel_order")
     order: OrderOut | None = Field(default=None, description="Set only when status is placed")
     second_confirmation_id: str | None = Field(
         default=None, description="Set only when status is needs_second_confirmation. No order exists yet"

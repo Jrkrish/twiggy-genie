@@ -25,6 +25,16 @@ from .schemas import CartLine, CartOut, OrderOut, PlaceOrderResult, PreviewOut
 # --- cart --------------------------------------------------------------------------
 
 
+def _lock(s: DbSession, user: User) -> None:
+    """Make one user's changes wait for each other, because AIs often send several tool calls at once.
+
+    Without this, two orders could both read the same cart before either empties it. Writing the user's
+    row (with no real change) holds a lock until this transaction ends, on both Postgres and SQLite.
+    """
+    s.execute(update(User).where(User.id == user.id).values(name=User.name))
+    s.refresh(user)  # the profile may have changed while we waited
+
+
 def _cart_items(s: DbSession, user: User) -> list[CartItem]:
     query = (
         select(CartItem)
@@ -84,6 +94,7 @@ def add_to_cart(
     s: DbSession, user: User, dish_id: str, quantity: int = 1, mode: str = "add", start_new_cart: bool = False
 ) -> CartOut:
     """mode "add" increases the quantity; "set" makes it exactly `quantity` (0 removes the dish)."""
+    _lock(s, user)
     dish = s.get(Dish, dish_id.strip().upper(), options=[joinedload(Dish.restaurant)])
     if dish is None:
         raise Refused("DISH_NOT_FOUND", f"No dish has the id {dish_id}. Use search_restaurants or get_menu to find one.")
@@ -170,6 +181,7 @@ def _checked_cart(s: DbSession, user: User) -> list[CartItem]:
 
 
 def preview_order(s: DbSession, user: User) -> PreviewOut:
+    _lock(s, user)
     items = _checked_cart(s, user)
     cart = _cart_out(user, items, "Preview only. Nothing is ordered yet.")
     confirmation = _new_confirmation(s, user, _fingerprint(user, items), stage=1)
@@ -187,6 +199,7 @@ def preview_order(s: DbSession, user: User) -> PreviewOut:
 
 
 def place_order(s: DbSession, user: User, confirmation_id: str) -> PlaceOrderResult:
+    _lock(s, user)
     confirmation = s.get(Confirmation, confirmation_id.strip())
     # Same answer for "doesn't exist" and "belongs to someone else", so ids can't be probed.
     if confirmation is None or confirmation.user_id != user.id:
@@ -226,7 +239,7 @@ def place_order(s: DbSession, user: User, confirmation_id: str) -> PlaceOrderRes
     s.add(order)
     s.execute(delete(CartItem).where(CartItem.user_id == user.id))
     s.flush()
-    return PlaceOrderResult(status="placed", order=_order_out(order), message=f"Order placed. Track it with order id {order.id}.")
+    return PlaceOrderResult(status="placed", order_id=order.id, order=_order_out(order), message=f"Order placed. Track it with order id {order.id}.")
 
 
 # --- after ordering ----------------------------------------------------------------
@@ -271,6 +284,7 @@ def list_orders(s: DbSession, user: User, limit: int = 10) -> list[OrderOut]:
 
 
 def cancel_order(s: DbSession, user: User, order_id: str) -> OrderOut:
+    _lock(s, user)
     order = _own_order(s, user, order_id)
     current = _order_out(order)
     if not current.can_cancel:

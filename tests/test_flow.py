@@ -47,7 +47,7 @@ async def test_full_order_then_cancel(make_user):
     assert preview["cart"]["total"] == 343 and not preview["needs_second_confirmation"]
     placed = await user.call("place_order", confirmation_id=preview["confirmation_id"])
     assert placed["status"] == "placed"
-    order_id = placed["order"]["order_id"]
+    order_id = placed["order_id"]
     assert (await user.call("track_order", order_id=order_id))["status"] == "PLACED"
     assert (await user.call("view_cart"))["lines"] == []
     assert (await user.call("cancel_order", order_id=order_id))["status"] == "CANCELLED"
@@ -225,6 +225,18 @@ async def test_a_closed_restaurant_is_reported_as_closed(make_user):
     name = (await user.call("get_menu", restaurant_id="R013"))["restaurant"]["name"]
     found = await user.call("search_restaurants", query=name)
     assert found["restaurants"] == [] and f"{name} is closed" in found["note"] and found["did_you_mean"] == []
+
+
+async def test_parallel_tool_calls_stay_consistent(make_user, base_url):
+    """AIs send several calls at once. The cart must stay whole and one cart must give one order."""
+    user = make_user()
+    adds = await asyncio.gather(*[user.call("add_to_cart", dish_id="D0001") for _ in range(4)], return_exceptions=True)
+    added = sum(isinstance(r, dict) for r in adds)
+    assert added == 4 and (await user.call("view_cart"))["lines"][0]["quantity"] == added
+    previews = await asyncio.gather(*[user.call("preview_order") for _ in range(3)], return_exceptions=True)
+    ids = [p["confirmation_id"] for p in previews if isinstance(p, dict)]
+    placed = await asyncio.gather(*[user.call("place_order", confirmation_id=i) for i in ids], return_exceptions=True)
+    assert sum(isinstance(r, dict) and r["status"] == "placed" for r in placed) == 1
 
 
 async def test_unknown_arguments_are_ignored(make_user):
