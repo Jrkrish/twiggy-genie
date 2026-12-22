@@ -68,7 +68,7 @@ def dish_fields(user: User, d: Dish) -> dict:
 # spice, price and time have their own search arguments.
 _FILLER = {
     "a", "an", "the", "some", "something", "any", "food", "dish", "meal", "please", "for", "from", "with", "and",
-    "of", "me", "i", "want", "order", "get", "restaurant", "cuisine", "place", "lunch", "dinner", "breakfast", "snack",
+    "of", "me", "i", "want", "order", "get", "restaurant", "cuisine", "place", "lunch", "dinner", "breakfast", "snack", "top", "rated", "popular", "recommended",
     "vegetarian", "nonveg", "jain", "spicy", "mild", "light", "cheap", "good", "nice", "best", "one", "two", "people",
 }
 _WORD_ALIASES = {"biriyani": "biryani", "prawns": "prawn"}
@@ -115,10 +115,13 @@ def _split_limits(query: str) -> tuple[str, int | None, int | None, list[str]]:
 
 
 def _similar_names(query: str, names: list[str]) -> list[str]:
-    """Restaurant names end in a unique number, so a matching number is the best clue to a misremembered name."""
+    """Restaurant names end in a unique number, so a matching number is the best clue to a misremembered name.
+
+    Without a number the text must be very close to a name: "sweet dessert" is not a try at "Sweet Express 40".
+    """
     number = re.search(r"\d+", query)
     same_number = [n for n in names if number and n.split()[-1] == number.group()]
-    similar = difflib.get_close_matches(query, names, n=3, cutoff=0.5)
+    similar = difflib.get_close_matches(query, names, n=3, cutoff=0.5 if number else 0.75)
     return (same_number + [n for n in similar if n not in same_number])[:3]
 
 
@@ -266,7 +269,8 @@ def search_restaurants(
     elif outside:
         note = f"Everything within these filters that matches '{what}' is unsafe for this user. " if hidden else ""
         note += (
-            f"'{what}' is sold in {user.city} and safe for this user, but only outside these filters: the cheapest is "
+            (f"'{what}' is sold in {user.city} and safe for this user" if query_is_food else f"{what} is a restaurant here with dishes that are safe for this user")
+            + ", but only outside these filters: the cheapest is "
             f"Rs {min(price for price, _ in outside)} and the fastest takes {min(minutes for _, minutes in outside)} minutes. "
             "Ask which limit to relax. Do not go over a limit without asking."
         )
@@ -291,6 +295,13 @@ def search_restaurants(
         result.alternatives = suggest_dishes(
             s, user, likely_cuisine, words=wanted, max_price=max_price, veg_only=veg_only, avoid=avoid
         )
+        if max_price is not None and not result.alternatives:
+            prices = [d.price for r in restaurants if r.is_open for d in r.dishes if not check_dish(d, user.diet, user.allergens + avoid)]
+            if prices:
+                result.note += (
+                    f" Nothing in {user.city} that is safe for this user costs Rs {max_price} or less: the cheapest dish is Rs {min(prices)}. "
+                    "Say so and ask if they want to raise the limit."
+                )
     return result
 
 

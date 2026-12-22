@@ -191,6 +191,13 @@ async def test_a_restaurant_that_does_not_exist_gets_suggestions(make_user):
     assert found["restaurants"] == [] and found["did_you_mean"][0] == "Dosa Junction 7"
 
 
+async def test_a_food_search_never_suggests_a_restaurant_by_its_name(make_user):
+    # An AI turned "Sweet Express 40", a seafood place, into a dessert shop after this suggestion.
+    found = await make_user(diet="veg", allergens=["tree_nut"], city="Hyderabad").call("search_restaurants", query="sweet dessert", max_price=150)
+    assert found["did_you_mean"] == [] and found["alternatives"] == []
+    assert "costs Rs 150 or less: the cheapest dish is Rs" in found["note"]
+
+
 async def test_a_restaurant_name_does_not_make_a_dish_match(make_user):
     # Delhi sells no biryani, but has a restaurant with "Biryani" in its name that sells chicken rolls.
     found = await make_user(city="Delhi").call("search_restaurants", query="chicken biryani")
