@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session as DbSession, selectinload
 
 from .config import AVG_SPEED_KMPH, ROAD_FACTOR
 from .db import Dish, Restaurant, User
-from .guards import check_dish, unverifiable_allergens
+from .guards import check_dish, normalize_allergens, unverifiable_allergens
 from .schemas import DishOut, DishSuggestion, MenuResult, RestaurantMatch, RestaurantOut, SearchResult
 
 
@@ -69,9 +69,9 @@ def dish_fields(user: User, d: Dish) -> dict:
 _FILLER = {
     "a", "an", "the", "some", "something", "any", "food", "dish", "meal", "please", "for", "from", "with", "and",
     "of", "me", "i", "want", "order", "get", "restaurant", "cuisine", "place", "lunch", "dinner", "breakfast", "snack",
-    "vegetarian", "nonveg", "jain", "spicy", "mild", "light", "cheap", "good", "nice", "best",
+    "vegetarian", "nonveg", "jain", "spicy", "mild", "light", "cheap", "good", "nice", "best", "one", "two", "people",
 }
-_WORD_ALIASES = {"sweet": "dessert", "biriyani": "biryani", "prawns": "prawn"}
+_WORD_ALIASES = {"biriyani": "biryani", "prawns": "prawn"}
 
 
 def _words(text: str) -> list[str]:
@@ -83,7 +83,35 @@ def _words(text: str) -> list[str]:
 
 
 def _query_words(query: str) -> list[str]:
-    return [w for w in _words(query) if w not in _FILLER]
+    words = [w for w in _words(query) if w not in _FILLER]
+    return ["dessert"] if words == ["sweet"] else words  # "something sweet", but not "sweet corn soup"
+
+
+def _split_limits(query: str) -> tuple[str, int | None, int | None, list[str]]:
+    """AIs often leave limits in the text: "dessert under 150", "gluten free food", "ready in 30 minutes".
+
+    Returns the text without them, plus the price, minutes and foods to avoid, so they are applied
+    rather than looked up as dish names.
+    """
+    limits: dict[str, int] = {}
+    avoid: list[str] = []
+
+    def take_number(m: re.Match) -> str:
+        limits["minutes" if m["unit"] else "price"] = int(m["n"])
+        return " "
+
+    def take_food(m: re.Match) -> str:
+        avoid.append(m["food"])
+        return " "
+
+    text = query.lower()
+    text = re.sub(
+        r"\b(under|below|within|in|less than|up to|max)\s*(rs\.?|inr|₹)?\s*(?P<n>\d+)\s*(?P<unit>min(ute)?s?\b)?", take_number, text
+    )
+    text = re.sub(r"\b(?P<food>tree nut|[a-z]+)[\s-]free\b", take_food, text)
+    text = re.sub(r"\b(without|no)\s+(any\s+)?(?P<food>tree nuts?|[a-z]+)", take_food, text)
+    text = re.sub(r"\bfor \d+\b", " ", text)
+    return text, limits.get("price"), limits.get("minutes"), normalize_allergens(avoid)
 
 
 def _similar_names(query: str, names: list[str]) -> list[str]:
@@ -101,15 +129,32 @@ def _city_restaurants(s: DbSession, city: str) -> list[Restaurant]:
     return list(s.scalars(select(Restaurant).where(Restaurant.city == city).options(selectinload(Restaurant.dishes))))
 
 
-def suggest_dishes(s: DbSession, user: User, cuisine: str | None = None, limit: int = 3) -> list[DishSuggestion]:
-    """Highest-rated dishes this user can actually order, different dish names only."""
+def suggest_dishes(
+    s: DbSession,
+    user: User,
+    cuisine: str | None = None,
+    *,
+    words: list[str] | None = None,
+    max_price: int | None = None,
+    veg_only: bool = False,
+    avoid: list[str] | None = None,
+    limit: int = 3,
+) -> list[DishSuggestion]:
+    """Dishes this user can actually order, different dish names only. Never above max_price."""
     found, seen = [], set()
-    dishes = [d for r in _city_restaurants(s, user.city) if r.is_open for d in r.dishes]
-    # Same cuisine first, then best rated.
-    dishes.sort(key=lambda d: (d.restaurant.cuisine != cuisine, -d.rating, d.price, d.id))
+    dishes = [
+        d
+        for r in _city_restaurants(s, user.city)
+        if r.is_open
+        for d in r.dishes
+        if (max_price is None or d.price <= max_price) and (not veg_only or d.veg_type == "veg")
+    ]
+    # Closest to what was asked for: shared words ("paneer"), then the same cuisine, then best rated.
+    asked = set(words or [])
+    dishes.sort(key=lambda d: (-len(asked & set(_words(d.name))), d.restaurant.cuisine != cuisine, -d.rating, d.price, d.id))
     for d in dishes:
         base_name = d.name.split(" (")[0]
-        if base_name in seen or check_dish(d, user.diet, user.allergens):
+        if base_name in seen or check_dish(d, user.diet, user.allergens + (avoid or [])):
             continue
         seen.add(base_name)
         found.append(DishSuggestion(**dish_fields(user, d), restaurant_id=d.restaurant_id, restaurant_name=d.restaurant.name))
@@ -134,7 +179,10 @@ def search_restaurants(
     limit: int = 5,
 ) -> SearchResult:
     """Search the user's city. Diet and allergies are always applied; no argument turns them off."""
-    wanted = _query_words(query or "")
+    text, price_in_text, minutes_in_text, avoid = _split_limits(query or "")
+    max_price = max_price or price_in_text
+    max_eta_minutes = max_eta_minutes or minutes_in_text
+    wanted = _query_words(text)
     wanted_cuisine = " ".join(_words(cuisine or ""))
     hidden: Counter[str] = Counter()
     matches: list[tuple[Restaurant, list[Dish]]] = []
@@ -148,7 +196,7 @@ def search_restaurants(
         return set(wanted) <= set(_words(d.name) + _words(d.restaurant.cuisine))
 
     query_is_food = any(names_food(d) for r in searched for d in r.dishes)
-    cheapest_outside_filters: int | None = None
+    outside: list[tuple[int, int]] = []  # (price, minutes) of safe dishes that miss a filter
 
     for r in searched:
         if wanted_cuisine and wanted_cuisine not in " ".join(_words(r.cuisine)):
@@ -161,7 +209,7 @@ def search_restaurants(
             if query_is_food and not names_food(d):
                 continue
             matched_cuisines[r.cuisine] += 1
-            unsafe = check_dish(d, user.diet, user.allergens)
+            unsafe = check_dish(d, user.diet, user.allergens + avoid)
             outside_filters = (
                 (min_rating is not None and r.rating < min_rating)
                 or (max_price is not None and d.price > max_price)
@@ -172,7 +220,7 @@ def search_restaurants(
             )
             if outside_filters:
                 if not unsafe:
-                    cheapest_outside_filters = min(d.price, cheapest_outside_filters or d.price)
+                    outside.append((d.price, eta_minutes(user, r, d.prep_minutes)))
                 continue
             if unsafe:
                 hidden.update(unsafe)
@@ -210,18 +258,23 @@ def search_restaurants(
         note="",
     )
     what = " ".join(x for x in (query, cuisine) if x) or "that"
+    closed = [r.name for r in restaurants if not r.is_open and wanted and set(wanted) <= set(_words(r.name))]
     if matches:
         note = "Only dishes that fit this user's diet and allergies are listed."
+    elif outside:
+        note = f"Everything within these filters that matches '{what}' is unsafe for this user. " if hidden else ""
+        note += (
+            f"'{what}' is sold in {user.city} and safe for this user, but only outside these filters: the cheapest is "
+            f"Rs {min(price for price, _ in outside)} and the fastest takes {min(minutes for _, minutes in outside)} minutes. "
+            "Ask which limit to relax. Do not go over a limit without asking."
+        )
     elif hidden:
         note = (
             f"Everything matching '{what}' is unsafe for this user. Tell them why, and offer the alternatives. "
             "Do not order the original request."
         )
-    elif cheapest_outside_filters is not None:
-        note = (
-            f"'{what}' is sold in {user.city} and safe for this user, but not within these filters. The cheapest is "
-            f"Rs {cheapest_outside_filters}. Ask which limit to relax. Do not go over a limit without asking."
-        )
+    elif closed and not query_is_food:
+        note = f"{', '.join(closed)} is closed now and cannot take orders. Say so and offer the alternatives."
     else:
         note = f"No open Twiggy restaurant in {user.city} sells '{what}'. Say so and offer the alternatives. Do not substitute silently."
     unknown = unverifiable_allergens(user.allergens)
@@ -231,9 +284,11 @@ def search_restaurants(
 
     if not matches:
         if query and not query_is_food:
-            result.did_you_mean = _similar_names(query, [r.name for r in restaurants])
+            result.did_you_mean = [] if closed else _similar_names(query, [r.name for r in searched])
         likely_cuisine = matched_cuisines.most_common(1)[0][0] if matched_cuisines else None
-        result.alternatives = suggest_dishes(s, user, likely_cuisine)
+        result.alternatives = suggest_dishes(
+            s, user, likely_cuisine, words=wanted, max_price=max_price, veg_only=veg_only, avoid=avoid
+        )
     return result
 
 

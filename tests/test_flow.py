@@ -199,7 +199,38 @@ async def test_a_restaurant_name_does_not_make_a_dish_match(make_user):
 
 async def test_price_limit_is_never_quietly_exceeded(make_user):
     found = await make_user(city="Chennai").call("search_restaurants", query="chicken biryani", max_price=50)
-    assert found["restaurants"] == [] and "The cheapest is Rs" in found["note"]
+    assert found["restaurants"] == [] and "the cheapest is Rs" in found["note"]
+    assert all(d["price"] <= 50 for d in found["alternatives"])
+
+
+@pytest.mark.parametrize("profile, search, dishes_ok, note", [
+    # Limits left in the text are applied, not looked up as dish names.
+    (dict(diet="jain", city="Delhi"), dict(query="gluten free food"), lambda d: "gluten" not in d["allergens"], "Only dishes"),
+    (dict(city="Bengaluru"), dict(query="vegetarian dinner without dairy under 350"), lambda d: d["price"] <= 350 and "dairy" not in d["allergens"], "Only dishes"),
+    # No desserts in Mumbai: alternatives still respect the price and the allergy.
+    (dict(diet="veg", allergens=["tree_nut"], city="Mumbai"), dict(query="dessert", max_price=150), lambda d: d["price"] <= 150 and "tree_nut" not in d["allergens"], "No open"),
+    # No biryani in Pune: the first alternative is still a paneer dish.
+    (dict(diet="veg", city="Pune"), dict(query="paneer biryani"), lambda d: d["veg_type"] == "veg", "No open"),
+])
+async def test_search_understands_the_whole_request(make_user, profile, search, dishes_ok, note):
+    found = await make_user(**profile).call("search_restaurants", **search)
+    dishes = [d for r in found["restaurants"] for d in r["dishes"]] + found["alternatives"]
+    assert dishes and all(dishes_ok(d) for d in dishes) and found["note"].startswith(note)
+    if search["query"] == "paneer biryani":
+        assert "Paneer" in found["alternatives"][0]["name"]
+
+
+async def test_a_closed_restaurant_is_reported_as_closed(make_user):
+    user = make_user()
+    name = (await user.call("get_menu", restaurant_id="R013"))["restaurant"]["name"]
+    found = await user.call("search_restaurants", query=name)
+    assert found["restaurants"] == [] and f"{name} is closed" in found["note"] and found["did_you_mean"] == []
+
+
+async def test_unknown_arguments_are_ignored(make_user):
+    # A test client may send extras such as city; the user's own city still applies.
+    found = await make_user().call("search_restaurants", query="dosa", city="Mumbai")
+    assert found["restaurants"] and all(r["city"] == "Bengaluru" for r in found["restaurants"])
 
 
 # --- accounts ----------------------------------------------------------------------
