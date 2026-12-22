@@ -3,20 +3,26 @@
 Run it with: uv run uvicorn app.main:app
 """
 
+import asyncio
+import json
+import traceback
 from contextlib import asynccontextmanager
-from typing import Annotated, Literal
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
-from . import auth, catalog, orders
+from . import auth, catalog, llm, orders
 from .catalog import Refused
 from .config import PUBLIC_URL
-from .db import Session, User, engine, init_db
+from .db import Chat, Session, User, engine, init_db
+from .genie import Turn
 from .guards import unverifiable_allergens
 from .mcp_server import build_mcp_app, mcp
 from .schemas import CartOut, MenuResult, OrderOut, PlaceOrderResult, PreviewOut, SearchResult
@@ -59,9 +65,10 @@ def db_session():
 
 
 Db = Annotated[DbSession, Depends(db_session, scope="function")]
+Bearer = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 
-def current_user(s: Db, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]) -> User:
+def current_user(s: Db, credentials: Bearer) -> User:
     user = auth.user_for_token(s, credentials.credentials) if credentials else None
     if user is None:
         raise HTTPException(401, "Sign in first", headers={"WWW-Authenticate": "Bearer"})
@@ -239,10 +246,89 @@ def api_cancel(order_id: str, user: Me, s: Db) -> OrderOut:
     return orders.cancel_order(s, user, order_id)
 
 
+# --- Genie chat --------------------------------------------------------------------
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class ChatTurnOut(BaseModel):
+    user: str
+    genie: str
+
+
+_answering: set[str] = set()  # users with a turn in progress. Enough because we run one process.
+_running: set[asyncio.Task] = set()  # asyncio forgets tasks nobody holds on to
+
+
+@app.post("/api/chat")
+async def api_chat(body: ChatIn, user: Me, credentials: Bearer) -> StreamingResponse:
+    """Send one message to Genie. The answer is a stream of events: text, tool_start, tool_end, cart, preview, order..."""
+    if not body.message.strip():
+        raise HTTPException(422, "Type a message first")
+    if user.id in _answering:
+        raise HTTPException(409, "Genie is still answering your last message")
+    _answering.add(user.id)
+    events: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
+
+    async def emit(name: str, data: Any) -> None:
+        events.put_nowait((name, data))
+
+    async def work() -> None:
+        turn = Turn(user.id, credentials.credentials, body.message.strip(), emit)
+        try:
+            await turn.run()
+        except Exception:
+            traceback.print_exc()
+            await emit("error", {"message": "Something went wrong. Please try again."})
+        finally:
+            _answering.discard(user.id)
+            await emit("done", turn.usage)
+            events.put_nowait(None)
+
+    # A separate task, so closing the browser mid-answer cannot leave a turn half finished.
+    task = asyncio.create_task(work())
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+
+    async def stream():
+        while (event := await events.get()) is not None:
+            yield f"event: {event[0]}\ndata: {json.dumps(event[1], ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/chat")
+def api_chat_history(user: Me, s: Db) -> list[ChatTurnOut]:
+    chat = s.get(Chat, user.id)
+    return [ChatTurnOut(user=t["user"], genie=t["genie"]) for t in chat.turns] if chat else []
+
+
+@app.delete("/api/chat", status_code=204)
+def api_chat_reset(user: Me, s: Db) -> None:
+    if user.id in _answering:
+        raise HTTPException(409, "Genie is still answering your last message")
+    if chat := s.get(Chat, user.id):
+        s.delete(chat)
+
+
+# --- pages -------------------------------------------------------------------------
+
+STATIC = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC))
+
+
+@app.get("/", include_in_schema=False)
+def page() -> FileResponse:
+    # Only our own scripts may run, so text from an AI or a menu can never become code.
+    return FileResponse(STATIC / "index.html", headers={"Content-Security-Policy": "default-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
+def health() -> dict[str, str | bool]:
     # Shows a wrong deploy at a glance: "sqlite" on a live server means DATABASE_URL is missing and data will be lost.
-    return {"status": "ok", "database": engine.dialect.name, "public_url": PUBLIC_URL}
+    return {"status": "ok", "database": engine.dialect.name, "public_url": PUBLIC_URL, "ai_connected": llm.is_connected()}
 
 
 # Must stay last: a mount at "/" catches every path not matched above. It serves /mcp.

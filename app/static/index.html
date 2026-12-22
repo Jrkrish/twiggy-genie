@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Genie by Twiggy</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- Sign in -->
+<main id="welcome" hidden>
+  <div class="pitch">
+    <p class="brand">Twiggy <b>Genie</b></p>
+    <h1>Say what you feel like eating.</h1>
+    <p>Genie finds it, checks it against your diet and allergies, and orders only after you say yes.</p>
+  </div>
+  <form id="account" class="panel">
+    <div class="modes" role="group" aria-label="How to start">
+      <button type="button" data-mode="guest" aria-pressed="true">Try as guest</button>
+      <button type="button" data-mode="signup" aria-pressed="false">Create account</button>
+      <button type="button" data-mode="login" aria-pressed="false">Sign in</button>
+    </div>
+    <div data-for="signup login">
+      <label>Email <input name="email" type="email" autocomplete="email" required></label>
+      <label>Password <input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
+    </div>
+    <div data-for="signup"><label>Name <input name="name" autocomplete="given-name" maxlength="100"></label></div>
+    <div data-for="guest signup" class="profile-fields"></div>
+    <p class="form-error" role="alert"></p>
+    <button class="primary" type="submit">Start ordering</button>
+  </form>
+</main>
+
+<!-- Chat -->
+<div id="app" hidden>
+  <header>
+    <p class="brand">Twiggy <b>Genie</b></p>
+    <button id="profile-button" class="chip" title="Edit your profile"></button>
+    <nav>
+      <button id="cart-button" class="plain">Cart <span id="cart-badge">₹0</span></button>
+      <button id="new-chat" class="plain">New chat</button>
+      <button id="sign-out" class="plain">Sign out</button>
+    </nav>
+  </header>
+
+  <section id="chat" aria-label="Chat with Genie">
+    <div id="log" role="log" aria-live="polite">
+      <div id="empty">
+        <h2>What are you hungry for?</h2>
+        <div id="ideas"></div>
+      </div>
+    </div>
+    <form id="composer">
+      <textarea id="message" rows="1" maxlength="1000" placeholder="Tell Genie what you want" aria-label="Message"></textarea>
+      <button class="primary" type="submit">Send</button>
+    </form>
+  </section>
+
+  <aside id="cart" aria-label="Your cart"></aside>
+</div>
+
+<dialog id="profile-dialog">
+  <form id="profile-form">
+    <h2>Your profile</h2>
+    <p>Genie never adds a dish that breaks your diet or contains your allergens.</p>
+    <div class="profile-fields"></div>
+    <p class="form-error" role="alert"></p>
+    <div class="row">
+      <button type="button" class="plain" id="profile-cancel">Cancel</button>
+      <button type="submit" class="primary">Save profile</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="profile-template">
+  <div class="pair">
+    <label>City
+      <select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+    </label>
+    <label>Diet
+      <select name="diet"><option value="veg">Vegetarian</option><option value="eggetarian">Eggetarian</option><option value="jain">Jain</option><option value="nonveg">Everything</option></select>
+    </label>
+  </div>
+  <label>Allergies <input name="allergens" placeholder="peanut, dairy"></label>
+  <label>Budget per order (₹) <input name="budget" type="number" min="1" inputmode="numeric" placeholder="No limit"></label>
+  <label class="address">Delivery address <input name="address" maxlength="300" placeholder="City centre"></label>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
