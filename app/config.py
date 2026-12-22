@@ -74,7 +74,9 @@ def normalize_city(raw: str) -> str | None:
 
 # Genie's AI. Any provider with an OpenAI-style /chat/completions endpoint works; only these change.
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
-LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
+# First choice, then backups for when it is over its limit. The free tier allows 500 requests a day for the Lite
+# models but only 20 for the larger ones, and Genie needs two to four per message.
+LLM_MODELS = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",")
 LLM_API_KEY = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
 MAX_AGENT_STEPS = 8  # AI calls per user message, so a confused model cannot loop forever
 

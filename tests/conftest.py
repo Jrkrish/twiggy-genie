@@ -31,6 +31,7 @@ os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{Path
 os.environ["PUBLIC_URL"] = BASE
 os.environ["PORT"] = str(PORT)
 os.environ["LLM_BASE_URL"] = f"http://127.0.0.1:{AI_PORT}"  # tests never call a real AI
+os.environ["LLM_MODEL"] = "first,backup"
 
 
 @pytest.fixture

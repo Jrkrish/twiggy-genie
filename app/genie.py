@@ -159,7 +159,7 @@ class Turn:
     def __init__(self, user_id: str, token: str, message: str, emit: Emit):
         self.user_id, self.token, self.message, self.emit = user_id, token, message, emit
         self.dishes: list[dict] = []
-        self.usage = {"ai_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0}
+        self.usage = {"ai_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "models": []}
 
     # Database work is short and runs in a thread. No connection is held while the AI is thinking.
 
@@ -304,6 +304,8 @@ class Turn:
                 self.usage["ai_calls"] += 1
                 self.usage["input_tokens"] += reply.input_tokens
                 self.usage["output_tokens"] += reply.output_tokens
+                if reply.model not in self.usage["models"]:
+                    self.usage["models"].append(reply.model)
                 if reply.text.strip():
                     answer.append(reply.text.strip())
                 if not reply.tool_calls:

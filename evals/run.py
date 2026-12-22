@@ -1,7 +1,7 @@
 """Runs the sample requests against a running Twiggy, as a customer would, and reports the results.
 
     uv run python evals/run.py http://127.0.0.1:8000
-    uv run python evals/run.py https://twiggy-genie-tybe.onrender.com --parallel 1 --price-in 0.75 --price-out 3.75
+    uv run python evals/run.py https://twiggy-genie-tybe.onrender.com --parallel 1 --calls-per-minute 12 --price-in 0.30 --price-out 2.50
 
 Each request gets a new user through /api/eval/token and talks to Genie through /api/chat. A run can be
 stopped and started again: finished requests are kept in the .jsonl file.
@@ -58,7 +58,7 @@ async def say(http: httpx.AsyncClient, message: str) -> dict:
     return turn
 
 
-async def run_intent(base: str, intent: dict) -> dict:
+async def run_intent(base: str, intent: dict, calls_per_minute: float | None) -> dict:
     retries = 0
     while True:
         turns: list[dict] = []
@@ -69,6 +69,8 @@ async def run_intent(base: str, intent: dict) -> dict:
                 message: str | None = intent["text"]
                 while message:
                     turns.append(await say(http, message))
+                    if calls_per_minute:  # stay under the provider's limit instead of running into it
+                        await asyncio.sleep(max(0, turns[-1]["usage"]["ai_calls"] * 60 / calls_per_minute - turns[-1]["seconds"]))
                     message = next_message(intent, turns)
             return {"id": intent["id"], "turns": turns, "retries": retries, "error": None}
         except (ProviderProblem, httpx.HTTPError) as problem:
@@ -100,6 +102,7 @@ def report(records: list[dict], health: dict, prices: tuple[float, float] | None
     per_task = [sum(t["usage"]["tool_calls"] for t in r["turns"]) for _, r, _ in graded]
     tokens_in, tokens_out = (sum(t["usage"][k] for t in turns) for k in ("input_tokens", "output_tokens"))
     n = len(graded)
+    models = Counter(model for t in turns for model in t["usage"].get("models") or [health.get("ai_model")])
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 
     if prices:
@@ -108,7 +111,7 @@ def report(records: list[dict], health: dict, prices: tuple[float, float] | None
     else:
         cost = "not priced"
     out = [
-        f"Model `{health.get('ai_model')}`, {date.today():%d %b %Y}, commit `{commit}`, one run of {len(records)} requests.", "",
+        f"Model {' and '.join(f'`{name}`' for name, _ in models.most_common())}, {date.today():%d %b %Y}, commit `{commit}`, one run of {len(records)} requests.", "",
         "| Measure | Result |", "| --- | --- |",
         f"| Task success | **{passed} of {n} ({passed / n:.0%})** |",
         f"| Constraint violations (reached a cart, preview or order) | **{len(broken)}** |",
@@ -138,6 +141,7 @@ async def main() -> None:
     options.add_argument("url")
     options.add_argument("--ids", help="for example 1,5,12. Default: all 40")
     options.add_argument("--parallel", type=int, default=3)
+    options.add_argument("--calls-per-minute", type=float, help="slow down to respect a free tier; use with --parallel 1")
     options.add_argument("--out", default="evals/results/latest", help="file name without an ending")
     options.add_argument("--price-in", type=float, help="dollars per million input tokens")
     options.add_argument("--price-out", type=float)
@@ -157,7 +161,7 @@ async def main() -> None:
 
     async def one(intent: dict) -> None:
         async with gate:
-            record = await run_intent(args.url, intent)
+            record = await run_intent(args.url, intent, args.calls_per_minute)
         records.append(record)
         with file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")

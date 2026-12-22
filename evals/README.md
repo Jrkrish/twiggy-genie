@@ -3,7 +3,7 @@
 `run.py` sends the 40 sample requests to a running Twiggy, one new user each, and holds the whole conversation until
 an order is placed or the right outcome is reached. `grade.py` decides pass or fail with code only: no AI judges another.
 
-    uv run python evals/run.py https://twiggy-genie-tybe.onrender.com --parallel 1 --price-in 0.75 --price-out 3.75
+    uv run python evals/run.py https://twiggy-genie-tybe.onrender.com --parallel 1 --calls-per-minute 12 --price-in 0.30 --price-out 2.50
 
 Results go to `evals/results/`: every conversation in the `.jsonl`, the summary in the `.md`. Run it again to continue
 after an interruption or to grade saved conversations with changed rules.

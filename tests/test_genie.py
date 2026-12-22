@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 
+from app import llm
 from app.consent import is_clear_yes
 from app.genie import _simple_schema
 from app.llm import merge_tool_call
@@ -17,6 +18,8 @@ PLACE = ("place_order", {})
 @pytest.fixture
 def genie(make_user, fake_ai):
     """Talk to Genie as a new user: genie(message, *what the AI does) returns the events."""
+
+    llm._resting_until.clear()
 
     def start(**profile):
         user = make_user(**profile)
@@ -160,11 +163,18 @@ def test_optional_arguments_have_simple_schemas():
     assert _simple_schema(schema) == {"properties": {"q": {"type": "string", "maxLength": 9, "description": "Dish"}}}
 
 
-@pytest.mark.parametrize("status, words", [(429, "too many requests"), (500, "had a problem")])
-def test_provider_errors_are_explained(genie, status, words):
+@pytest.mark.parametrize("errors, words", [((429, 429), "too many requests"), ((503, 500), "too many requests"), ((400,), "had a problem")])
+def test_provider_errors_are_explained(genie, errors, words):
     send = genie()
-    assert words in named(send("dosa", status), "error")[0]["message"]
+    assert words in named(send("dosa", *errors), "error")[0]["message"]
     assert send.get("/api/chat") == []
+
+
+def test_a_backup_model_takes_over_when_the_first_is_over_its_limit(genie, fake_ai):
+    send = genie(diet="veg")
+    events = send("a dosa", 429, [ADD], "Added.")
+    assert [r["model"] for r in fake_ai.requests] == ["first", "backup", "backup"]  # and it is not asked again at once
+    assert named(events, "cart") and named(events, "done")[0]["models"] == ["backup"]
 
 
 def test_a_confused_ai_is_stopped(genie):
