@@ -30,6 +30,7 @@ def genie(make_user, fake_ai):
             return [(name.removeprefix("event: "), json.loads(data)) for name, data in blocks]
 
         send.get = lambda path: httpx.get(user.base_url + path, headers=headers).json()
+        send.post = lambda path, **body: httpx.post(user.base_url + path, json=body, headers=headers).json()
         return send
 
     return start
@@ -175,4 +176,15 @@ def test_chat_needs_sign_in_and_the_page_loads(base_url):
     assert httpx.post(f"{base_url}/api/chat", json={"message": "hi"}).status_code == 401
     page = httpx.get(base_url)
     assert page.status_code == 200 and "script-src" not in page.text and "default-src 'self'" in page.headers["content-security-policy"]
-    assert httpx.get(f"{base_url}/static/app.js").status_code == 200
+    assert httpx.get(f"{base_url}/static/js/main.js").headers["content-type"].startswith("text/javascript")
+
+
+def test_ordering_by_button_after_a_chat_preview_gives_one_order(genie):
+    """The page can check out without Genie. A yes in the chat afterwards must not order a second time."""
+    send = genie(diet="veg")
+    send("a dosa", [ADD, PREVIEW], "Order it?")
+    preview = send.post("/api/orders/preview")
+    assert send.post("/api/orders", confirmation_id=preview["confirmation_id"])["status"] == "placed"
+    events = send("yes", [PLACE], "Already done.")
+    assert "error" in named(events, "tool_end")[0]["result"]
+    assert len(send.get("/api/orders")) == 1
